@@ -1,1 +1,120 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#f7dce6">
+<title>Our Little World ♡</title>
+<style>
+:root{--pink:#d982a3;--deep:#a94e72;--pale:#fff4f7;--ink:#49343d}
+*{box-sizing:border-box}
+body{margin:0;background:linear-gradient(145deg,#fff5f8,#f7e3eb);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:var(--ink);min-height:100vh}
+.app{width:min(100%,560px);height:100dvh;margin:auto;background:#fffafc;display:flex;flex-direction:column;box-shadow:0 0 35px #a94e7218}
+header{padding:20px 18px 16px;text-align:center;background:#f5d8e3;border-bottom:1px solid #efd0dc}
+header h1{font-family:Georgia,serif;font-size:25px;margin:0;color:var(--deep)}
+header p{font-size:12px;margin:6px 0 0;color:#98677a}
+#login{margin:auto;width:100%;padding:28px}
+#login h2{text-align:center;font-family:Georgia,serif;color:var(--deep)}
+input{font:inherit;border:1px solid #ebcbd8;background:#fff;border-radius:14px;padding:14px;width:100%;outline:none;color:var(--ink)}
+input:focus{border-color:var(--pink);box-shadow:0 0 0 3px #d982a322}
+button{font:inherit;border:0;border-radius:14px;padding:13px 18px;background:var(--pink);color:white;font-weight:600}
+#login button{width:100%;margin-top:10px}
+#hint{font-size:13px;color:#956d7d;line-height:1.5}
+#error{color:#b4234b;font-size:13px;min-height:18px}
+#chat{display:none;flex:1;min-height:0;flex-direction:column}
+#status{text-align:center;font-size:12px;color:#9a7180;padding:9px}
+#messages{flex:1;overflow:auto;padding:16px;display:flex;flex-direction:column;gap:10px}
+.msg{max-width:82%;background:#f7e9ef;padding:10px 13px;border-radius:16px 16px 16px 5px;overflow-wrap:anywhere}
+.msg.mine{align-self:flex-end;background:#f2cbd9;border-radius:16px 16px 5px 16px}
+.sender{font-size:11px;font-weight:700;color:#95566f;margin-bottom:4px}
+.time{font-size:10px;color:#987c87;margin-top:5px;text-align:right}
+#composer{display:flex;gap:8px;padding:12px;border-top:1px solid #f1dce4;background:#fff8fb}
+#composer input{min-width:0}
+#logout{margin:0 12px 12px;background:#ead8df;color:#805365;font-size:13px}
+@media(min-width:600px){body{padding:20px 0}.app{height:calc(100dvh - 40px);border-radius:24px;overflow:hidden}}
+</style>
+</head>
+<body>
+<main class="app">
+<header><h1>Our Little World ♡</h1><p>A private place for two</p></header>
+<section id="login">
+<h2>Chào mừng về nhà ♡</h2>
+<p id="hint">Đăng nhập bằng tài khoản riêng đã được tạo cho bạn.</p>
+<input id="email" type="email" placeholder="Email" autocomplete="username">
+<input id="password" type="password" placeholder="Mật khẩu" autocomplete="current-password">
+<button id="loginBtn">Vào phòng chat ♡</button>
+<p id="error"></p>
+</section>
+<section id="chat">
+<div id="status">Đang kết nối…</div>
+<div id="messages"></div>
+<form id="composer"><input id="message" maxlength="2000" placeholder="Viết điều muốn nói…" autocomplete="off"><button type="submit">Gửi</button></form>
+<button id="logout">Đăng xuất</button>
+</section>
+</main>
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js";
+import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js";
+import { getFirestore, collection, addDoc, query, orderBy, onSnapshot, serverTimestamp } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js";
 
+// 1) Thay các giá trị mẫu bên dưới bằng cấu hình Web App trong Firebase Project settings.
+const firebaseConfig = {
+  apiKey: "PASTE_API_KEY",
+  authDomain: "PASTE_PROJECT_ID.firebaseapp.com",
+  projectId: "PASTE_PROJECT_ID",
+  appId: "PASTE_APP_ID"
+};
+
+const loginPanel=document.getElementById("login"), chatPanel=document.getElementById("chat");
+const errorEl=document.getElementById("error"), messagesEl=document.getElementById("messages");
+const statusEl=document.getElementById("status");
+let auth, db, stopListening=null;
+
+function showError(message){errorEl.textContent=message}
+const configured = !Object.values(firebaseConfig).some(v=>v.startsWith("PASTE_"));
+if(configured){
+  const app=initializeApp(firebaseConfig); auth=getAuth(app); db=getFirestore(app);
+  document.getElementById("loginBtn").addEventListener("click",async()=>{
+    showError("");
+    const email=document.getElementById("email").value.trim();
+    const password=document.getElementById("password").value;
+    if(!email||!password){showError("Nhập email và mật khẩu trước nhé.");return;}
+    try{await signInWithEmailAndPassword(auth,email,password);}
+    catch(e){showError("Không đăng nhập được. Kiểm tra email/mật khẩu hoặc tài khoản đã được tạo trong Firebase chưa.");}
+  });
+  onAuthStateChanged(auth,user=>{
+    if(stopListening){stopListening();stopListening=null;}
+    if(!user){loginPanel.style.display="block";chatPanel.style.display="none";messagesEl.replaceChildren();return;}
+    loginPanel.style.display="none";chatPanel.style.display="flex";
+    statusEl.textContent="Phòng riêng của hai người ♡";
+    const q=query(collection(db,"privateRoom","ourRoom","messages"),orderBy("createdAt","asc"));
+    stopListening=onSnapshot(q,snap=>{
+      messagesEl.replaceChildren();
+      snap.forEach(item=>{
+        const d=item.data(), bubble=document.createElement("div");
+        bubble.className="msg"+(d.uid===user.uid?" mine":"");
+        const who=document.createElement("div");who.className="sender";who.textContent=d.email===user.email?"Bạn":"Người ấy";
+        const body=document.createElement("div");body.textContent=d.text||"";
+        const time=document.createElement("div");time.className="time";
+        time.textContent=d.createdAt?.toDate?d.createdAt.toDate().toLocaleString("vi-VN"):"Vừa gửi";
+        bubble.append(who,body,time);messagesEl.append(bubble);
+      });
+      messagesEl.scrollTop=messagesEl.scrollHeight;
+    },()=>statusEl.textContent="Không tải được tin nhắn. Kiểm tra Firestore Rules.");
+  });
+  document.getElementById("composer").addEventListener("submit",async e=>{
+    e.preventDefault();const field=document.getElementById("message"),value=field.value.trim();
+    if(!value||!auth.currentUser)return;
+    field.value="";
+    try{await addDoc(collection(db,"privateRoom","ourRoom","messages"),{uid:auth.currentUser.uid,email:auth.currentUser.email,text:value,createdAt:serverTimestamp()});}
+    catch(err){field.value=value;statusEl.textContent="Gửi lỗi. Kiểm tra kết nối và quyền Firestore.";}
+  });
+  document.getElementById("logout").addEventListener("click",()=>signOut(auth));
+}else{
+  showError("Website chưa được kết nối Firebase. Hãy làm theo README để điền cấu hình Firebase.");
+  document.getElementById("loginBtn").disabled=true;
+  document.getElementById("loginBtn").style.opacity=".55";
+}
+</script>
+</body>
+</html>
